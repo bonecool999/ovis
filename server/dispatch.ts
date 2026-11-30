@@ -26,7 +26,12 @@ import { handleTasksRequest } from "./tasks-routes.ts";
 import { handlePlanRequest } from "./plan-routes.ts";
 import { handleArtifactsRequest } from "./claude-artifacts.ts";
 import { handleBtwRequest } from "./omp-btw.ts";
+import { AGENT_MODELS_PATH } from "../shared/agent-models.ts";
+import { AGENT_MODEL_PROBE_MS } from "./agent-model-probe.ts";
+import { createAgentModelsHandler } from "./agent-models.ts";
+import { AGENT_CATALOG, catalogPlatform } from "../shared/agent-catalog.ts";
 import { handlePaneModelRequest, paneModelControl } from "./pane-model.ts";
+import { terminalModelReason } from "./agent-tools/drivers/terminal-model.ts";
 import { paneTranscript } from "./conversation.ts";
 import { ConversationUnavailable } from "./conversation-shared.ts";
 import type { ShellAgentLocator } from "./shell-agent.ts";
@@ -214,6 +219,15 @@ const tailscaleCli = (ctx: ServerContext): string | null => ctx.services.tailsca
 
 const OTHER_MACHINE_FILES = /^\/api\/(?:fs\/|pane\/(?:files|docs|image)$|workspace\/(?:diff\/|git\/|directories$|pr(?:$|\/)))/;
 
+/** one handler for the server's life, so the lists it keeps outlive a request; binaries found as the agent catalog finds them */
+let agentModels: ReturnType<typeof createAgentModelsHandler> | null = null;
+function agentModelsHandler(detector: AgentDetector): ReturnType<typeof createAgentModelsHandler> {
+  const platform = catalogPlatform(process.platform);
+  agentModels ??= createAgentModelsHandler((agent, binary) => detector.executable(binary,
+    platform === null ? [] : AGENT_CATALOG.find((entry) => entry.id === agent)?.detect.install_dirs?.[platform] ?? [], platform));
+  return agentModels;
+}
+
 export async function handleRequest(request: Request, ctx: ServerContext): Promise<Response | undefined> {
   const { options, hostname, token, bridgeToken, bootId, devices, preferences, herdrSidebar, identityOf, serveOnly, portalGuards, shellAgents, agentDetector, agentOffered, agentInstaller, openCodeState, approvals, acp, cliProxyRoutes, usageLogin, usage, voice, browserSnapshot, core, seen, piReader, orderSequence, clientConnectionLog, requestLog, portalStartupResult, portalStartup } = ctx.services;
   const { sidecar, serialize, push, alertWebhook, logPushError, omo, claudeAgents, opencodeAgents, taskAgents, plans, clientSnapshot, machines, broadcastAll, collector, queueFirstMessage, askFirstMessage } = core;
@@ -363,7 +377,8 @@ export async function handleRequest(request: Request, ctx: ServerContext): Promi
       localProof: false, ownProgram: ctx.ownerSocket === true, originOf: (rowId) => devices.lockOrigin(rowId),
     });
   }
-  const authenticated = access.level === "full" || (bridgePath && bridgeAuthorized);
+  const bridgeModelRead = pathname === AGENT_MODELS_PATH && request.method === "GET";
+  const authenticated = access.level === "full" || ((bridgePath || bridgeModelRead) && bridgeAuthorized);
   // a connection or stream on a grant a lock would refuse ends when a lock is written (T46, S24); a row ends through
   // the store, and this PC's own programs keep working
   const lockSignal = ctx.services.lockSignal;
@@ -448,7 +463,9 @@ export async function handleRequest(request: Request, ctx: ServerContext): Promi
   const ownLink = relayPeer?.provisional === true && request.method === "POST" && pathname === "/api/account/link";
   // a FAP call (POST /api/fap) answers a watching device its view calls itself and refuses it the rest (AgentToolHub.device)
   const fapCall = pathname === "/api/fap";
-  if (readOnly && (fileRead || directoryListing || repositoryDiff || pullRequest || sessionHistory || commandRows || paneFiles || pluginRun || worktreeList || pairingDigits || mutating && !ownPreferences && !ownLink && !fapCall)) {
+  // asking an agent for its models starts it on the PC: a watching device asks none, here or through this PC
+  const modelList = /^\/api\/(?:machines\/[^/]+\/)?agents\/models$/.test(pathname);
+  if (readOnly && (modelList || fileRead || directoryListing || repositoryDiff || pullRequest || sessionHistory || commandRows || paneFiles || pluginRun || worktreeList || pairingDigits || mutating && !ownPreferences && !ownLink && !fapCall)) {
     setRequestRoute("watch-refusal");
     return jsonResponse({ error: { code: "read_only", message: "this device can only watch" } }, 403);
   }
@@ -1041,13 +1058,15 @@ export async function handleRequest(request: Request, ctx: ServerContext): Promi
   const pluginResponse = await handlePluginRequest(request, url, pathname, options);
   if (pluginResponse) return pluginResponse;
 
+  // who acts, as FAP writes a person's device in its audit (its own call, or a pane it closed)
+  const fapWho = access.level === "full" ? access.device?.id ?? access.via : "unknown";
   // where agent tools do not run (a machine profile) there is no FAP: the route is not found, as the keeper's turn routes
   if (fapCall && fapRunning()) {
     setRequestRoute(pathname);
     if (request.method !== "POST") return badRequest("method_not_allowed", "Use POST.");
     const body = await readJsonObject(request);
     if (body instanceof Response) return body;
-    const who = { id: access.level === "full" ? access.device?.id ?? access.via : "unknown", role: readOnly ? "watch" as const : "drive" as const };
+    const who = { id: fapWho, role: readOnly ? "watch" as const : "drive" as const };
     return jsonResponse(await fapDevice(body, who, request.signal));
   }
   // Settings → Agents: the owner's "Always allow" pairs for starts on other PCs; any device that gets in sees them, only the
@@ -1060,7 +1079,7 @@ export async function handleRequest(request: Request, ctx: ServerContext): Promi
     return removed === "removed" ? jsonResponse({ ok: true }) : removed === "owner_only"
       ? jsonResponse({ error: { code: "owner_only", message: "Only the owner can take back an Always allow." } }, 403) : jsonResponse({ error: { code: "not_found", message: "No such pair." } }, 404);
   }
-  const paneResponse = await handlePaneRequest(request, url, pathname, { ...options, approvals });
+  const paneResponse = await handlePaneRequest(request, url, pathname, { ...options, approvals, closer: fapWho });
   if (paneResponse) return paneResponse;
 
   const tasksResponse = await handleTasksRequest(request, url, pathname, { omo, claudeAgents, opencodeAgents, taskAgents });
@@ -1134,8 +1153,14 @@ export async function handleRequest(request: Request, ctx: ServerContext): Promi
       return jsonResponse({ ok: true, child_id: child.id, ...receipt });
     } catch { return badRequest("hold_changed", "The keeper could not confirm that operation."); }
   }
-  const modelResponse = await handlePaneModelRequest(request, url, pathname, { control: (paneId) => paneModelControl(paneId, acp), readOnly });
+  const modelResponse = await handlePaneModelRequest(request, url, pathname, { control: (paneId) => paneModelControl(paneId, acp), readOnly,
+    inTerminal: (paneId) => acp?.forPane(paneId) ? Promise.resolve(null) : terminalModelReason(paneId) });
   if (modelResponse) return modelResponse;
+
+  if (pathname === AGENT_MODELS_PATH) {
+    ctx.timeout(request, AGENT_MODEL_PROBE_MS / 1_000 + 5);
+    return agentModelsHandler(agentDetector)(request, url);
+  }
 
   if (pathname.startsWith("/api/pane/prompt")) {
     try {

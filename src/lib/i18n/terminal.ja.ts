@@ -77,6 +77,8 @@ export const TERMINAL_JA: Record<string, string> = {
   "Not stopped: Grok does not show a turn to cancel. Check the terminal.": "停止していません: Grok にキャンセルできるターンが表示されていません。ターミナルを確認してください。",
   "Not stopped: Grok got Ctrl+C under 2 seconds ago, and a second one may quit it. Try again in a moment.": "停止していません: Grok には 2 秒以内に Ctrl+C を送っています。もう一度送ると終了する可能性があります。少し待ってからもう一度お試しください。",
   "Not stopped: Hermes got Ctrl+C under 2 seconds ago, and a second one would quit it. Try again in a moment.": "停止していません: Hermes は 2 秒以内に Ctrl+C を受け取っており、もう一度送ると終了します。少し待ってから再試行してください。",
+  "Not stopped: the agent is waiting for an answer in the terminal. Answer it first.": "停止していません: エージェントがターミナルで回答を待っています。先に回答してください。",
+  "Not stopped: a person took this session over. Check the terminal.": "停止していません: このセッションは人が引き継ぎました。ターミナルを確認してください。",
   "Not sent: the terminal is not ready, and a password is never held for later.": "未送信: ターミナルの準備ができておらず、パスワードは後のために保持されません。",
   "Queued messages ({n})": "キュー内のメッセージ ({n})",
   "{n} message": "メッセージ {n} 件",
@@ -139,4 +141,5 @@ export const TERMINAL_JA: Record<string, string> = {
   "Send {text}": "{text} を送信",
   "Type {text}": "{text} を入力",
   "Not put in the input line: the terminal is asking for a password.": "入力行に入れませんでした: ターミナルがパスワードを求めています。",
+  "For Ctrl or Alt keys, switch to the English keyboard or use the key bar's ^C.": "Ctrl・Alt の組み合わせは英語キーボードに切り替えるか、キーバーの ^C を使ってください。",
 };

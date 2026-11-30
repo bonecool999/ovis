@@ -874,7 +874,7 @@ export function createServer(
   // No deferred listener from a failed HTTP/LAN bind may replace a running server's hub.
   if (acp && process.platform !== "win32" && hcMachine() === null) {
     try {
-      agentTools = new AgentToolHub({ dir: join(stateDir, "agent-tools"), acp, detector: agentDetector, machines: () => machines?.list() ?? [], reach: id => machines?.endpoint(id), hasHook: kind => approvals.answers(kind), approvals, freeInput: (pane, kind, sent, deadline, mayType) => core.freeAgentInput(pane, kind, sent, deadline, mayType),
+      agentTools = new AgentToolHub({ dir: join(stateDir, "agent-tools"), acp, sidebar: core.sidebarTurns, detector: agentDetector, machines: () => machines?.list() ?? [], reach: id => machines?.endpoint(id), hasHook: kind => approvals.answers(kind), approvals, freeInput: (pane, kind, sent, deadline, mayType) => core.freeAgentInput(pane, kind, sent, deadline, mayType), inputEmpty: (pane, kind) => core.inputEmpty(pane, kind),
         servedBy: (pane, kind) => {
           const sdk = terminalWire(kind)?.sdk;
           return sdk === "codex-server" ? servedStatus(pane) !== null : sdk === "opencode-service" ? openCodeNativeState().panes.includes(pane) : false;
@@ -890,7 +890,7 @@ export function createServer(
         if (!restored) throw new Error("ACP restore incomplete.");
         const terminals = await hub.reconcileLaunches();
         if (agentTools !== hub) return;
-        hub.runs.reconcile(terminals, pane => acp.forPane(pane)?.id);
+        hub.runs.reconcile(terminals, pane => acp.forPane(pane)?.id, run => hub.ownsNativeRun(run));
         await hub.reconcilePanes().catch(() => undefined);
         if (agentTools !== hub) return;
         hub.listen();

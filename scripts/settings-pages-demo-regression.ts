@@ -31,6 +31,8 @@ const cutOff = (page: Page): Promise<string[]> => page.locator(".settings-body:n
       const box = node.getBoundingClientRect();
       const card = node.classList.contains("settings-card") ? null : node.closest<HTMLElement>(".settings-card");
       if (!node.classList.contains("theme-cards") && node.closest(".theme-cards")) return false;
+      // the key bar the editor draws scrolls its own row sideways, as the terminal's does
+      if (node.closest(".key-bar-row")) return false;
       const within = card ? card.getBoundingClientRect() : edge;
       return box.width > 0 && (box.right > within.right + 0.5 || box.left < within.left - 0.5);
     })
@@ -276,9 +278,12 @@ try {
               const model = body.locator("#settings-claude-launch-model");
               const effort = body.getByLabel(`Claude Code · ${label("Effort")}`, { exact: true });
               const launchDefaults = () => page.evaluate(() => { const stored = JSON.parse(localStorage.getItem("ovis:settings") ?? "{}"); return [stored.claudeLaunchModel ?? "", stored.claudeLaunchEffort ?? ""]; });
-              await model.fill("opus");
+              // Claude Code lists no models of its own here: its row picks one of the aliases its launch takes, or Other model… to type one
+              await model.selectOption("opus");
               await effort.selectOption("high");
               await page.waitForFunction(() => { const stored = JSON.parse(localStorage.getItem("ovis:settings")!); return stored.claudeLaunchModel === "opus" && stored.claudeLaunchEffort === "high"; });
+              await model.selectOption(" other");
+              await body.locator("input#settings-claude-launch-model").waitFor();
               await model.fill("opus --verbose");
               await body.locator("[role='alert']").filter({ hasText: label("One model name, without spaces.") }).waitFor();
               assert.deepEqual(await launchDefaults(), ["opus", "high"], "a name --model would refuse is not kept");

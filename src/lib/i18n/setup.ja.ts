@@ -70,6 +70,7 @@ export const SETUP_JA: Record<string, string> = {
   "Old record": "古い記録",
   "Install another agent ({count})": "別のエージェントをインストール ({count})",
   "A browser the agent can drive: Ovis adds an MCP server at a fixed version when it starts this agent. That browser uses a profile of its own, without your sign-ins, and Ovis does not watch or limit it. Applies from the next start; an agent started from a terminal is not changed.": "エージェントが操作できるブラウザです。Ovis がこのエージェントを起動するときに、バージョンを固定した MCP サーバーを追加します。そのブラウザは専用のプロフィールを使うため、あなたのログインは使われません。Ovis はそのブラウザを監視も制限もしません。次の起動から適用され、ターミナルから直接起動したエージェントは変わりません。",
+  "Other model…": "ほかのモデル…",
   "Let agents call other agents": "ほかのエージェントを呼び出す",
   "On this PC only. Only you can approve requests.": "この PC でのみ。承認はご自身で行います。",
   "Always allowed on other PCs": "他の PC で常に許可",
@@ -82,4 +83,6 @@ export const SETUP_JA: Record<string, string> = {
   "Not saved: this PC did not answer. Try again.": "保存できませんでした: この PC が応答しませんでした。もう一度お試しください。",
   "Expired": "期限切れ",
   "On: pi runs each shell command without asking, here and in its terminal. Applies from the next start.": "オン: pi はシェルコマンドを確認せずに実行します(ここでも端末でも)。次の起動から適用されます。",
+  "Move {name} up": "{name} を上へ移動",
+  "Move {name} down": "{name} を下へ移動",
 };

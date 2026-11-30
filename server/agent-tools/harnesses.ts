@@ -109,6 +109,21 @@ export function terminalOpens(kind: string): boolean {
   return wire !== null && modeHeld(wire) && onPath(wire.launch.binary) !== null;
 }
 
+/** Whether a child of `kind` can go on in a copy of another child's session here: its terminal launch forks one. */
+export const harnessForks = (kind: string): boolean => terminalWire(kind)?.launch.fork_args !== undefined && terminalOpens(kind);
+
+/**
+ * The FAP presets a harness's child can be opened with here: its ordinary mode (read-only), the write mode its launch
+ * pins (full-access), and the presets whose own mode its launch pins (accept-edits, auto). The wider ones are a lead's.
+ */
+export function harnessPresets(kind: string): string[] {
+  // an agent that runs every action without asking has no mode a preset could name
+  if (UNASKED_HARNESSES.includes(kind)) return [];
+  const wire = terminalWire(kind);
+  if (!wire || !terminalOpens(kind)) return ["read-only"];
+  return ["read-only", ...(wire.launch.write_args && !wire.mode.told_by ? ["full-access"] : []), ...Object.keys(wire.launch.preset_args ?? {})];
+}
+
 /**
  * What `agent_harnesses` announces for one harness on this PC, built in this one place: its description file (what
  * could work) intersected with what Ovis can prove here (an ACP launch it resolves, a TUI it can open with its mode

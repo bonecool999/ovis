@@ -16,6 +16,7 @@ export interface Harness {
   capabilities: Capabilities;
   installed: boolean | null;
   kind: string;
+  presets?: ("accept-edits" | "auto" | "full-access" | "read-only" | (string & {}))[];
   signed_in: boolean | null;
   tier?: "A" | "B" | "C" | null | (string & {});
   version: string | null;
@@ -56,6 +57,11 @@ export interface AuditRecord {
   via: Wire;
 }
 
+export interface PresetLaunch {
+  args: string[];
+  pinned: string;
+}
+
 export interface Receipt {
   at: string;
   delivery: "confirmed" | "started" | "typed" | (string & {});
@@ -68,9 +74,9 @@ export interface Receipt {
   via: Wire;
 }
 
-export type Wire = "acp" | "sdk" | "terminal" | (string & {});
+export type Wire = "acp" | "fap" | "sdk" | "terminal" | (string & {});
 
-export type EndFrom = "acp" | "hook" | "reader" | "screen" | "sdk" | "terminal" | (string & {});
+export type EndFrom = "acp" | "fap" | "hook" | "process" | "reader" | "screen" | "sdk" | "terminal" | (string & {});
 
 export interface Screen {
   cols: number;
@@ -97,7 +103,7 @@ export interface Refusal {
 
 export type Scope = "send" | "start" | "start_elsewhere" | "view" | (string & {});
 
-export type RefusalCode = "ancestor_target" | "approval_required" | "bad_request" | "busy" | "depth_exceeded" | "not_granted" | "not_owner" | "rate_limited" | "self_target" | "start_failed" | "taken_over" | "time_limit" | "tools_off" | "unavailable" | "unknown_contract" | "unknown_session" | "unsupported" | "waiting_human" | (string & {});
+export type RefusalCode = "ancestor_target" | "approval_required" | "bad_request" | "busy" | "depth_exceeded" | "not_granted" | "not_owner" | "queue_full" | "rate_limited" | "self_target" | "start_failed" | "taken_over" | "time_limit" | "tools_off" | "unavailable" | "unknown_contract" | "unknown_session" | "unsupported" | "waiting_human" | (string & {});
 
 export interface Untrusted {
   from: string;
@@ -126,7 +132,7 @@ export interface SessionRef {
   harness: string;
   lead?: boolean;
   machine: string;
-  mode?: "ordinary" | "write" | (string & {});
+  mode?: "accept-edits" | "auto" | "ordinary" | "write" | (string & {});
   owner: "agent" | null | "user" | (string & {});
   parent: string | null;
   place: PlaceRef | null;
@@ -181,11 +187,23 @@ export interface MissedSession {
 }
 
 export interface AgentDescription {
+  fap?: 1;
   id: string;
+  label?: string;
   wires: AgentWire[];
 }
 
-export type AgentWire = AcpWire | TerminalWire;
+export type AgentWire = AcpWire | TerminalWire | FapWire;
+
+export interface FapWire {
+  command: string[];
+  default_model?: string;
+  env?: Record<string, string>;
+  resume?: boolean;
+  steer?: boolean;
+  usage?: "none" | "tokens" | "tokens+cost" | (string & {});
+  wire: "fap";
+}
 
 export interface VersionWindow {
   below: string;
@@ -241,7 +259,12 @@ export interface TerminalWire {
   };
   launch: {
     binary: string;
+    fork_args?: string[];
     mode_args: string[];
+    preset_args?: {
+      "accept-edits"?: PresetLaunch;
+      auto?: PresetLaunch;
+    };
     via?: "codex-server" | (string & {});
     write_args?: string[];
   };
@@ -268,9 +291,10 @@ export interface TerminalWire {
 export type InterruptOutcome = "already_ended" | "exited" | "still_working" | "stopped" | "unknown" | (string & {});
 
 export interface TurnResult {
-  answer_from: "acp" | null | "reader" | "sdk" | "terminal" | (string & {});
+  answer_from: "acp" | "fap" | null | "reader" | "sdk" | "terminal" | (string & {});
   end_from: EndFrom;
   error: Untrusted | null;
+  failures?: number;
   fidelity: "derived" | "exact" | "guess" | (string & {});
   final_message: Untrusted | null;
   model: string | null;
@@ -278,10 +302,15 @@ export interface TurnResult {
   turn_end: "strong" | "weak" | (string & {});
   turn_id: string | null;
   usage: {
+    cache_read_tokens?: number;
     cost?: {
       amount: number;
       currency: string;
     };
+    cost_usd?: number;
+    input_tokens?: number;
+    output_tokens?: number;
+    thinking_tokens?: number;
     tokens?: number;
   } | null;
 }

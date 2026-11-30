@@ -44,7 +44,28 @@
         "mode_args": [
           "--permission-mode",
           "default"
-        ]
+        ],
+        "fork_args": [
+          "--resume",
+          "{session}",
+          "--fork-session"
+        ],
+        "preset_args": {
+          "accept-edits": {
+            "args": [
+              "--permission-mode",
+              "acceptEdits"
+            ],
+            "pinned": "acceptEdits"
+          },
+          "auto": {
+            "args": [
+              "--permission-mode",
+              "auto"
+            ],
+            "pinned": "auto"
+          }
+        }
       },
       "mode": {
         "pinned": "default",
