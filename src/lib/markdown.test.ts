@@ -298,6 +298,11 @@ describe("inline markdown", () => {
     }
     // any other backslash stays, as in a destination without brackets: a Windows path keeps its separators
     expect(parseInline("[notes](<docs\\_build\\.cache\\my notes.md>)")).toEqual([file("docs\\_build\\.cache\\my notes.md", "notes")]);
+    // a Windows PC's absolute path, either separator, with its line: a file, not a scheme named `c`
+    expect(parseInline("[report.md](<C:\\My Project\\report.md:3>)")).toEqual([file("C:\\My Project\\report.md:3", "report.md")]);
+    expect(parseInline("[report.md](<C:/My Project/report.md:3>)")).toEqual([file("C:/My Project/report.md:3", "report.md")]);
+    expect(parseInline("[report.md](D:\\work\\report.md)")).toEqual([file("D:\\work\\report.md", "report.md")]);
+    expect(parseInline("[x](c:x)")).toEqual([{ type: "text", value: "x" }]);
     // with a title, to a web address, as an image, and beside a destination without brackets
     expect(parseInline('[w](<https://x.dev/a> "t") [y](c.md)')).toEqual([
       { type: "link", href: "https://x.dev/a", title: "t", children: [{ type: "text", value: "w" }] }, { type: "text", value: " " }, file("c.md", "y"),

@@ -97,7 +97,8 @@ export function markdownFileTarget(href: string): string | null {
   if (value === "" || value.startsWith("#")) return null;
   const target = value.replace(/#(?!L\d+(?:-L?\d+)?$).*$/, "");
   const path = target.replace(/(?::\d+){1,2}$|#L\d+(?:-L?\d+)?$/, "");
-  if (path === "" || /^[a-z][a-z0-9+.-]*:/i.test(path) || (path !== target && !/[./]/.test(path))) return null;
+  // `C:\work\a.md` and `C:/work/a.md` are a Windows PC's paths, not a scheme named `c`
+  if (path === "" || (/^[a-z][a-z0-9+.-]*:/i.test(path) && !/^[a-z]:[\\/]/i.test(path)) || (path !== target && !/[./]/.test(path))) return null;
   let decoded = path;
   try { decoded = decodeURIComponent(path); } catch {}
   // a control character belongs to no path, an encoded `%3A12` or `%23L12` names the file, not a
