@@ -1,4 +1,4 @@
-import { displayWidth } from "../../../../packages/protocol/secret-prompt.ts";
+import { displayWidth, firstGraphemeWidth } from "../../../../packages/protocol/secret-prompt.ts";
 import type { InteractivePrompt } from "../../../../packages/protocol/protocol.ts";
 import { ANSI_RE, SOLID_RULE_RE, normalizeText, parsedByPublicPrompt } from "../../dialogs/shared.ts";
 import { claudeRewindPanelBelow } from "../../dialogs/claude.ts";
@@ -307,7 +307,7 @@ function rowsSpell(rows: readonly string[], widths: readonly number[], boxWidth:
       for (const from of at) {
         const starts = index === 0 ? [from] : text[from] === "\n" ? [from + 1]
           : text[from] === " " ? (wordWrap ? [from, from + 1] : [])
-            : charWrap || (oneShort && displayWidth(String.fromCodePoint(text.codePointAt(from) ?? 0)) === 2) ? [from] : [];
+            : charWrap || (oneShort && firstGraphemeWidth(text.slice(from)) === 2) ? [from] : [];
         for (const start of starts) if (text.startsWith(row, start)) next.add(start + row.length);
       }
     }
