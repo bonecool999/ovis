@@ -3,6 +3,7 @@ import { act } from "react";
 
 import type { PaneModelState } from "../../../../packages/protocol/pane-model.ts";
 import type { ConversationMetadata } from "../../../../packages/protocol/protocol.ts";
+import type { AgentSessionInfo } from "../../../../packages/protocol/runtime-api.ts";
 import * as api from "../lib/api.ts";
 import { openPage, type Page } from "../lib/page.fixture.ts";
 import { beginSessionMove, observePaneSessions, paneSessionEvents } from "../lib/liveSessions.ts";
@@ -268,6 +269,188 @@ describe("the composer's model switch", () => {
     } finally {
       observePaneSessions([{ id: machine, snapshot: { panes: [] } }], paneSessionEvents());
     }
+  });
+
+  describe("where the roster names the pane's session again", () => {
+    const machine = "naming-pc";
+    const CLAUDE = { terminal: "t1", agent: "claude", source: "ovis:claude", value: "talk-1" as string | undefined, selection: "s1" as string | undefined };
+    const HERDR = { ...CLAUDE, source: "herdr:claude", selection: undefined };
+    const draw = (kind: string, target: string | null = null) => page.render(<MachineContext.Provider value={machine}>
+      <SettingsProvider><Pill kind={kind} status="idle" target={target} /></SettingsProvider>
+    </MachineContext.Provider>);
+    async function named({ terminal, agent: kind, source, value, selection }: typeof CLAUDE, target?: string | null): Promise<void> {
+      const session = { agent: kind, kind: "id", source, value, ...(selection !== undefined && { selection }) } as AgentSessionInfo;
+      observePaneSessions([{ id: machine, snapshot: { herdr_lifetime: "life",
+        panes: [{ pane_id: PANE, terminal_id: terminal, agent: kind, agent_session: session }] } }], paneSessionEvents());
+      await draw(kind, target);
+    }
+    const chevrons = () => page.container.querySelectorAll(".composer-model-switch-glyph svg").length;
+    /** Holds the next read, so what is drawn is what the pill kept. */
+    const hold = () => {
+      const pending = Promise.withResolvers<void>();
+      readHolds = pending.promise;
+      return () => act(async () => { pending.resolve(); });
+    };
+
+    afterEach(() => observePaneSessions([{ id: machine, snapshot: { panes: [] } }], paneSessionEvents()));
+
+    it.each([["its lists", true], ["the terminal as the place to pick", false]] as const)("keeps the button over %s while only the source and selection alternate, and still reads again", async (_what, lists) => {
+      takesChange = lists;
+      noControl = { code: "model_in_terminal", message: "pick one in its terminal" };
+      await named(CLAUDE);
+      await until(() => switches() === 1);
+      const button = pill();
+      for (const next of [HERDR, { ...CLAUDE, selection: "s2" }, HERDR]) {
+        const before = reads;
+        const answer = hold();
+        await named(next);
+        expect([switches(), chevrons(), reads]).toEqual([1, 1, before + 1]);
+        await answer();
+        expect([switches(), chevrons(), pill() === button]).toEqual([1, 1, true]);
+      }
+    });
+
+    it("shows what the new read answers", async () => {
+      await named(CLAUDE);
+      await until(() => switches() === 1);
+      agent = { ...agent, binding: "next", current: { model: "sonnet", effort: "low" } };
+      const answer = hold();
+      await named(HERDR);
+      expect(pill().textContent).toBe("opus high");
+      await answer();
+      expect(pill().textContent).toBe("sonnet low");
+    });
+
+    it.each([
+      ["another conversation", CLAUDE, { ...CLAUDE, value: "talk-2" }],
+      ["another terminal", CLAUDE, { ...CLAUDE, terminal: "t2" }],
+      ["another agent", CLAUDE, { ...CLAUDE, agent: "codex" }],
+      ["another branch of Pi's", { ...CLAUDE, agent: "pi", source: "herdr:pi" }, { ...CLAUDE, agent: "pi", source: "herdr:pi", selection: "s2" }],
+      ["no conversation", CLAUDE, { ...HERDR, value: undefined }],
+      ["still no conversation", { ...HERDR, value: undefined }, { ...HERDR, source: "herdr:other", value: undefined }],
+    ])("draws nothing to press for %s until it is read", async (_what, from, to) => {
+      await named(from);
+      await until(() => switches() === 1);
+      const answer = hold();
+      await named(to);
+      expect(switches()).toBe(0);
+      await answer();
+      expect(switches()).toBe(1);
+    });
+
+    it("draws nothing to press for a Codex whose target changed with its source", async () => {
+      const codex = { ...CLAUDE, agent: "codex", source: "ovis:codex" };
+      await named(codex, "target-1");
+      await until(() => switches() === 1);
+      hold();
+      await named({ ...codex, source: "herdr:codex", selection: undefined }, null);
+      expect(switches()).toBe(0);
+    });
+
+    it("keeps the button while the PC's panes move, again and again, and reads once they have", async () => {
+      await named(CLAUDE);
+      await until(() => switches() === 1);
+      const button = pill();
+      const before = reads;
+      for (let n = 0; n < 3; n++) {
+        beginSessionMove(machine);
+        await draw("claude");
+        expect([switches(), chevrons(), reads, pill() === button]).toEqual([1, 1, before, true]);
+      }
+      const answer = hold();
+      await named(CLAUDE);
+      expect([switches(), chevrons(), reads]).toEqual([1, 1, before + 1]);
+      await answer();
+      expect(pill() === button).toBe(true);
+    });
+
+    it.each([["sends", "first", 1], ["holds", undefined, 0]] as const)("%s a pick made during a move that is listed by binding %s", async (_what, binding, sent) => {
+      if (binding !== undefined) agent = { ...agent, binding };
+      await named(CLAUDE);
+      await until(() => switches() === 1);
+      await press(pill());
+      beginSessionMove(machine);
+      await draw("claude");
+      const change = spyOn(api, "changePaneModel");
+      change.mockClear();
+      await press(models()[1]);
+      expect(change.mock.calls.map(([asked]) => asked)).toEqual(sent ? [{ pane_id: PANE, binding: "first", model: "sonnet" }] : []);
+    });
+
+    it("draws nothing to press once a move ends in another conversation", async () => {
+      await named(CLAUDE);
+      await until(() => switches() === 1);
+      beginSessionMove(machine);
+      await draw("claude");
+      hold();
+      await named({ ...CLAUDE, value: "talk-2" });
+      expect(switches()).toBe(0);
+    });
+
+    it.each([["taken", undefined, "sonnet high"], ["refused", "The agent in this pane changed: pick again from its list", "opus high"]] as const)("keeps a change that is out while the source and the PC's panes move, and shows it %s", async (_what, refusal, text) => {
+      await named(CLAUDE);
+      await until(() => switches() === 1);
+      await press(pill());
+      const pending = Promise.withResolvers<void>();
+      holds = pending.promise;
+      if (refusal !== undefined) refuses = refusal;
+      await press(models()[1]);
+      expect(pill().getAttribute("aria-busy")).toBe("true");
+      await named(HERDR);
+      beginSessionMove(machine);
+      await draw("claude");
+      await named(CLAUDE);
+      expect([switches(), pill().getAttribute("aria-busy")]).toEqual([1, "true"]);
+      await act(async () => { pending.resolve(); });
+      await until(() => pill().getAttribute("aria-busy") === null);
+      expect([pill().textContent, pill().classList.contains("is-failed")]).toEqual([text + (refusal ?? ""), refusal !== undefined]);
+    });
+
+    it("drops a change that is out when another conversation takes the pane, and leaves no spinner", async () => {
+      await named(CLAUDE);
+      await until(() => switches() === 1);
+      await press(pill());
+      const pending = Promise.withResolvers<void>();
+      holds = pending.promise;
+      await press(models()[1]);
+      await named({ ...CLAUDE, value: "talk-2" });
+      await until(() => switches() === 1);
+      expect(pill().getAttribute("aria-busy")).toBeNull();
+      await act(async () => { pending.resolve(); });
+      await until(() => posted.length === 1);
+      expect(pill().textContent).toBe("opus high");
+    });
+
+    it("sends a pick made before the new read answers with the binding it was listed by, and says when that is refused", async () => {
+      agent = { ...agent, binding: "first" };
+      await named(CLAUDE);
+      await until(() => switches() === 1);
+      const change = spyOn(api, "changePaneModel");
+      hold();
+      await named(HERDR);
+      await press(pill());
+      refuses = "The agent in this pane changed: pick again from its list";
+      await press(models()[1]);
+      await until(() => pill().classList.contains("is-failed"));
+      expect(change.mock.calls[0]?.[0]).toEqual({ pane_id: PANE, binding: "first", model: "sonnet" });
+      expect(pill().title).toBe(refuses);
+    });
+
+    it("holds a pick made before the new read answers when its list has no binding, and reads again", async () => {
+      await named(CLAUDE);
+      await until(() => switches() === 1);
+      const change = spyOn(api, "changePaneModel");
+      const answer = hold();
+      await named(HERDR);
+      await press(pill());
+      await press(models()[1]);
+      expect([change.mock.calls.length, switches()]).toEqual([0, 0]);
+      await answer();
+      await until(() => switches() === 1);
+      await press(pill());
+      await press(models()[1]);
+      expect(change.mock.calls.map(([asked]) => asked)).toEqual([{ pane_id: PANE, model: "sonnet" }]);
+    });
   });
 
   it("discards the late response to a pick after the host replaces the binding", async () => {

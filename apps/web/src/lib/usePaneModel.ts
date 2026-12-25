@@ -4,7 +4,7 @@ import { ApiError } from "@ovis/sdk/host";
 import { offersChange, type ModelChange, type PaneModelSelection, type PaneModelState } from "../../../../packages/protocol/pane-model.ts";
 import type { ConversationMetadata } from "../../../../packages/protocol/protocol.ts";
 import { useT } from "./i18n.ts";
-import { paneKey, paneScopesMoving, sessionNow } from "./liveSessions.ts";
+import { conversationNow, paneKey, paneScopesMoving, sessionNow } from "./liveSessions.ts";
 import { useMachineApi, useMachineId } from "./machineContext.tsx";
 import { confirmedSelection, shownSelection, type ModelPart } from "./paneModel.ts";
 import { userErrorMessage } from "./userError.ts";
@@ -52,6 +52,8 @@ export function usePaneModel(paneId: string, agent: string | null, metadata: Con
   const key = paneKey(paneId, machine);
   const session = sessionNow(key);
   const scope = JSON.stringify([machine, paneId, session, agent, target, enabled]);
+  const conversation = conversationNow(key);
+  const showing = conversation === undefined ? null : JSON.stringify([machine, paneId, conversation, agent, target, enabled]);
   const { fetchPaneModel, changePaneModel } = useMachineApi();
   const t = useT();
   const [view, setView] = useState(EMPTY);
@@ -65,6 +67,8 @@ export function usePaneModel(paneId: string, agent: string | null, metadata: Con
   const reading = useRef<AbortController | null>(null);
   const writing = useRef<PendingChange | null>(null);
   const active = useRef(scope);
+  const shownFor = useRef<string | null>(null);
+  const readFor = useRef<string | null>(null);
 
   const forgetWrite = useCallback(() => {
     if (writing.current) window.clearTimeout(writing.current.timer);
@@ -73,13 +77,19 @@ export function usePaneModel(paneId: string, agent: string | null, metadata: Con
 
   useLayoutEffect(() => {
     active.current = scope;
-    setView(EMPTY);
+    // The conversation is still the one shown: its choices stay drawn until the next read answers.
+    const kept = showing !== null && shownFor.current === showing;
+    shownFor.current = showing;
+    if (!kept) {
+      forgetWrite();
+      setView(EMPTY);
+    }
     return () => {
       active.current = "";
       reading.current?.abort();
-      forgetWrite();
     };
-  }, [scope, forgetWrite]);
+  }, [scope, showing, forgetWrite]);
+  useEffect(() => forgetWrite, [forgetWrite]);
 
   useLayoutEffect(() => {
     if (writing.current) writing.current.reportChanged = true;
@@ -93,6 +103,7 @@ export function usePaneModel(paneId: string, agent: string | null, metadata: Con
     fetchPaneModel(paneId, controller.signal).then(
       (next) => {
         if (controller.signal.aborted) return;
+        readFor.current = scope;
         if (writing.current && writing.current.binding !== next.binding) forgetWrite();
         setView((v) => v.state?.binding === next.binding
           ? { ...v, state: next, trouble: null }
@@ -115,8 +126,11 @@ export function usePaneModel(paneId: string, agent: string | null, metadata: Con
 
   const change = async (wanted: ModelChange): Promise<void> => {
     if (!enabled || !state || active.current !== scope) return;
-    if (paneScopesMoving(machine) || sessionNow(key) !== session) {
+    // The choices stay drawn through a move, so a pick can come during one: the host refuses a binding that is no longer the agent's.
+    const bound = state.binding !== undefined && conversation !== undefined && conversationNow(key) === conversation;
+    if (!bound && (paneScopesMoving(machine) || sessionNow(key) !== session || readFor.current !== scope)) {
       setView(EMPTY);
+      readAgain();
       return;
     }
     if ((writing.current && !writing.current.late) || !offersChange(state, wanted)) return;

@@ -1,4 +1,4 @@
-import { OVIS_CLAUDE_SOURCE, OVIS_CODEX_SOURCE, paneSessionKey, sessionBinding } from "../../../../packages/protocol/live-session.ts";
+import { keyedConversation, OVIS_CLAUDE_SOURCE, OVIS_CODEX_SOURCE, paneSessionKey, sessionBinding } from "../../../../packages/protocol/live-session.ts";
 import type { HerdrPane } from "../../../../packages/protocol/protocol.ts";
 
 type ObservedPane = Pick<HerdrPane, "pane_id" | "agent" | "agent_session" | "cwd" | "foreground_cwd"> & Partial<Pick<HerdrPane, "terminal_id">>;
@@ -22,6 +22,7 @@ interface Scope {
   codex: string | null;
   codexThread: string | undefined;
   session: string;
+  conversation: string | undefined;
   commands: string;
   named: boolean;
 }
@@ -63,6 +64,9 @@ export function observePaneSessions(machines: readonly Roster[], readAfter?: num
       const codex = codexTarget(pane, snapshot.herdr_lifetime);
       panes.set(pane.pane_id, {
         session,
+        conversation: pane.agent_session?.value
+          ? JSON.stringify([snapshot.herdr_lifetime, keyedConversation(paneSessionKey(pane))])
+          : undefined,
         codex,
         claude: claudeTarget(pane, snapshot.herdr_lifetime),
         openCode: openCodeTarget(pane, snapshot.herdr_lifetime),
@@ -98,6 +102,16 @@ export function sessionNow(key: string): string | undefined {
   const session = scopes.get(id)?.get(key.slice(split + 1))?.session;
   const move = paneScopesMoving(id);
   return move === undefined ? session : `${move}\u0000${session ?? ""}`;
+}
+
+/**
+ * The conversation a pane showed in the last roster read (keyedConversation), whichever source named it. It stands
+ * while its PC's panes move too: any pane's session change on that PC begins a move, about one a second with many at work.
+ */
+export function conversationNow(key: string): string | undefined {
+  const split = key.indexOf("\u0000");
+  const id = key.slice(0, split);
+  return scopes.get(id)?.get(key.slice(split + 1))?.conversation;
 }
 
 export function namesSession(paneId: string, machineId: string): boolean {
